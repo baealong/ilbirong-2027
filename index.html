@@ -1,6 +1,7 @@
 <!doctype html><html lang="ko">
 <head>
 <meta charset="UTF-8">
+<meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#ffffff">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; font-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none';object-src 'none'">
@@ -151,8 +152,23 @@ body:has(dialog[open]){overflow:hidden}
 #save svg{width:16px;height:16px}#save:hover{text-decoration:underline}
 @media(max-width:730px){.mainActions{gap:8px;margin:13px 0 9px}.mainActions #kakao,.mainActions #goPrint{min-height:48px;font-size:15px;gap:5px;padding:10px 2px}#save{font-size:13px}.meta{margin-top:5px}}
 @media(max-width:355px){.mainActions #kakao,.mainActions #goPrint{font-size:14px;gap:4px}.mainActions svg{width:16px}}
+
+#send [hidden]{display:none!important}
+#send{overscroll-behavior:contain}
+#send .actions{margin-top:13px;gap:8px}
+#send #shared{max-height:49vh;max-height:49dvh;max-width:100%;-webkit-touch-callout:default;pointer-events:auto}
+#send.handoff #shared{max-height:42vh;max-height:42dvh}
+#send .actions>*{white-space:nowrap;font-size:15px;min-height:46px;padding:10px 6px;gap:5px}
+#send .actions svg{width:17px;height:17px}
+#send .actions .primary{flex:1.5}
+#send.handoff .actions .primary{flex:1.6}
+#transferLink{padding:10px 5px 3px;background:none;border:0;font-weight:500;font-size:14px;text-align:center;color:#675248;text-decoration:underline;text-underline-offset:3px;width:100%;line-height:1.5}
+#send #shareNote{line-height:1.5;font-size:15px;text-wrap:pretty}
+@media(max-width:365px){#send .actions>*{font-size:14px}#send.handoff .actions svg{display:none}#send #shareNote{font-size:14px}#send{padding:14px}}
+@media(max-height:640px){#send.handoff #shared{max-height:35vh;max-height:35dvh}}
 </style><style id="printSize">@page{size:A4 portrait;margin:0}</style></head><body>
 <svg style="position:absolute;height:0;width:0" aria-hidden="true"><defs>
+<symbol id="external" viewBox="0 0 24 24"><path d="M13 3h8v8M21 3L10 14M9 5H4a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5"/></symbol>
 <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></symbol>
 <symbol id="share" viewBox="0 0 24 24"><circle cx="6" cy="12" r="3"/><circle cx="18" cy="5" r="3"/><circle cx="18" cy="19" r="3"/><path d="m9 10 6-3M9 14l6 3"/></symbol>
 <symbol id="printer" viewBox="0 0 24 24"><path d="M6 9V3h12v6M6 17H3V9h18v8h-3M6 14h12v7H6zM17 11.5h1"/></symbol>
@@ -218,7 +234,8 @@ body:has(dialog[open]){overflow:hidden}
  <div class="dialogHead"><h2 id="shareTitle">연하장 보내기</h2><button class="close" aria-label="닫기"><svg><use href="#cross"/></svg></button></div>
  <img id="shared" alt="내가 만든 연하장">
  <p id="shareNote" role="status">저장한 이미지를 카카오톡이나 문자에 사진으로 첨부해 주세요.</p>
- <div class="actions"><a class="action primary" id="backup" download><svg><use href="#download"/></svg>이미지 저장</a><button id="paste">이미지 복사</button></div>
+ <div class="actions"><a class="action primary" id="backup" download><svg aria-hidden="true"><use id="saveIcon" href="#download"/></svg><span id="saveCaption">이미지 저장</span></a><button type="button" id="paste">이미지 복사</button></div>
+ <button type="button" id="transferLink" hidden>브라우저가 안 열리면 저장용 주소 복사</button>
 </dialog>
 
 <script>
@@ -228,7 +245,33 @@ const $=id=>document.getElementById(id),all=q=>[...document.querySelectorAll(q)]
 const card=$('card'),ctx=card.getContext('2d',{alpha:false}),photo={};
 let loaded=false,valid=true,renderN=0,job,cache,timer;
 const mobile=()=>/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
-const baseTip=mobile()?'공유 목록에서 카카오톡을 선택해 주세요.':'카톡 공유하기를 누르면 연하장을 복사하고 카카오톡을 열어요.';
+const inKakao=/KAKAOTALK/i.test(navigator.userAgent);
+const ios=/iPhone|iPad|iPod/i.test(navigator.userAgent)||(/Macintosh/i.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
+const useBrowser=inKakao&&!ios&&location.protocol==='https:';
+const embeddedMobile=mobile()&&/; wv\)|Instagram|FBAN|FBAV|Line\/|NAVER\(inapp/i.test(navigator.userAgent);
+const savePreview=inKakao||embeddedMobile;
+
+// A fragment travels to the second browser without adding the message to the HTTP request.
+function saveAddress(){
+ const bytes=new TextEncoder().encode(JSON.stringify([paper,wishEditor.value,isBold]));
+ const state=btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+ const url=new URL(location.href);url.search='';url.hash='card-v1='+state;
+ return url.href;
+}
+function takeDraft(){
+ const fragment=location.hash;
+ if(!fragment.startsWith('#card-v1='))return null;
+ try{history.replaceState(null,'',location.pathname+location.search)}catch{}
+ if(fragment.length>2000||!/^#card-v1=[\w-]+$/.test(fragment))return null;
+ try{
+  const bytes=Uint8Array.from(atob(fragment.slice(9).replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+  const [color,value,bold]=JSON.parse(new TextDecoder().decode(bytes));
+  if(typeof color!=='string'||!/^#[0-9a-f]{6}$/i.test(color)||typeof value!=='string'||value.length>110||typeof bold!=='boolean')return null;
+  return {color,value,bold};
+ }catch{return null}
+}
+const incoming=takeDraft();
+const baseTip=useBrowser?'카톡 안에서는 브라우저로 옮겨 저장하거나 이미지를 복사할 수 있어요.':mobile()?'공유 목록에서 카카오톡을 선택해 주세요.':'카톡 공유하기를 누르면 연하장을 복사하고 카카오톡을 열어요.';
 function note(t,err=false){$('status').textContent=t;$('status').classList.toggle('error',err)}
 function friends(y,h){
  const k=h/500;
@@ -404,27 +447,63 @@ wishEditor.addEventListener('input',()=>{
  syncChoice();draw();
 });
 syncChoice();
-$('save').onclick=async()=>{
+$('save').onclick=()=>{
  if(!valid)return;
  try{
-  const seq=renderN,blob=currentPNG();if(seq!==renderN)return;
+  const blob=currentPNG();
+  if(savePreview){showFile(blob,'save');return}
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=filename();
   document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
   note('다운로드한 PNG를 카카오톡 대화방에 첨부해 주세요.');
- }catch{note('저장하지 못했어요. 카톡 공유하기를 이용해 주세요.',true)}
+ }catch{note('이미지를 준비하지 못했어요. 한 번 더 눌러 주세요.',true)}
 };
 let pendingURL=null;
-function showFile(blob){
- if(pendingURL)URL.revokeObjectURL(pendingURL);
- pendingURL=URL.createObjectURL(blob);$('backup').href=$('shared').src=pendingURL;$('backup').download=filename();
- $('shareNote').textContent='이미지를 저장해 카카오톡이나 문자에 첨부해 주세요. 휴대폰에서는 그림을 길게 눌러 보세요.';
+function resetFile(){
+ if(pendingURL){URL.revokeObjectURL(pendingURL);pendingURL=null}
+ $('shared').removeAttribute('src');
+ $('backup').removeAttribute('href');$('backup').onclick=null;
+ $('transferLink').onclick=null;$('paste').onclick=null;
+}
+function showFile(blob,mode='share'){
+ resetFile();
+ const modal=$('send'),backup=$('backup'),help=$('shareNote'),copyAddress=$('transferLink');
+ $('shareTitle').textContent=mode==='save'?'연하장 저장하기':'연하장 보내기';
+ modal.classList.toggle('handoff',useBrowser);
+ const imageURL=savePreview?card.toDataURL('image/png'):(pendingURL=URL.createObjectURL(blob));
+ $('shared').src=imageURL;
+ $('saveCaption').textContent=useBrowser?'브라우저 열기':'이미지 저장';
+ $('saveIcon').setAttribute('href',useBrowser?'#external':'#download');
+ copyAddress.hidden=!useBrowser;
+ backup.hidden=false;
+ if(useBrowser){
+  const url=saveAddress();
+  backup.removeAttribute('download');
+  backup.href='kakaotalk://web/openExternal?url='+encodeURIComponent(url);
+  help.textContent='브라우저 열기를 누른 뒤 새 창에서 ‘이미지 저장’을 눌러 주세요. 덕담과 배경도 그대로 옮겨져요.';
+  copyAddress.onclick=async()=>{
+    try{
+     await navigator.clipboard.writeText(url);
+     help.textContent='주소를 복사했어요. 크롬이나 삼성 인터넷 주소창에 붙여넣으세요. 내 덕담이 담긴 주소이니 공유할 때는 주의해 주세요.';
+    }catch{window.prompt('내 덕담이 담긴 주소예요. 복사해서 휴대폰 브라우저 주소창에 붙여넣어 주세요.',url)}
+  };
+ }else{
+  backup.download='ilbirong-2027.png';
+  if(embeddedMobile&&!inKakao&&!ios){
+   backup.removeAttribute('href');backup.hidden=true;
+   help.textContent='그림을 길게 눌러 저장하거나 이미지 복사를 이용해 주세요.';
+  }else{
+   backup.href=imageURL;
+   help.textContent=mode==='save'?'이미지 저장을 눌러 연하장을 저장하세요.':'이미지를 저장해 카카오톡 대화방에 첨부해 주세요.';
+   if(mobile())help.textContent+=' 그림을 길게 눌러 저장할 수도 있어요.';
+  }
+ }
  $('paste').hidden=!(navigator.clipboard?.write&&window.ClipboardItem);
- $('paste').style.display=$('paste').hidden?'none':'';
  $('paste').onclick=async()=>{
-  try{await navigator.clipboard.write([new ClipboardItem({'image/png':blob})]);$('shareNote').textContent='복사했어요. 보낼 대화방에 붙여넣어 주세요.'}
-  catch{$('shareNote').textContent='이 브라우저에서는 이미지 복사가 어려워요. 저장해서 사진으로 첨부해 주세요.'}
+  try{await navigator.clipboard.write([new ClipboardItem({'image/png':blob})]);help.textContent='이미지를 복사했어요. 카카오톡 채팅방에 붙여넣어 주세요.'}
+  catch{help.textContent=useBrowser?'복사할 수 없어요. 브라우저 열기를 누르고 새 창에서 저장해 주세요.':'이미지를 복사할 수 없어요. 그림을 길게 눌러 저장해 주세요.'}
  };
- $('send').showModal();
+ if(!modal.open)modal.showModal();
+ modal.scrollTop=0;
 }
 async function shareFile(){
  if(!valid)return;
@@ -466,7 +545,7 @@ $('kakao').onclick=async()=>{
  }catch(e){if(e.name==='AbortError'){note('공유를 취소했어요.');return}}
  showFile(blob);
 };
-$('send').onclose=()=>{if(pendingURL)URL.revokeObjectURL(pendingURL);pendingURL=null};
+$('send').onclose=()=>{if(!$('send').open)resetFile()};
 for(const b of all('.close'))b.onclick=()=>b.closest('dialog').close();
 for(const d of all('dialog'))d.onclick=e=>{if(e.target!==d)return;const b=d.getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)d.close()};
 
@@ -573,7 +652,13 @@ async function start(){
  await Promise.all([...Object.entries(source).map(([id,url])=>{const i=new Image();photo[id]=i;i.src=url;return i.decode()}),document.fonts.load('62px Letter','새해 양껏 일비롱디자인')]);
  const icon=$('mark').getContext('2d');icon.imageSmoothingQuality='high';
  icon.drawImage(photo.pouch,0,0,160,160);
- loaded=true;draw()
+ if(incoming){
+  wishEditor.value=personal=incoming.value;
+  choice=-1;isBold=personalBold=incoming.bold;
+  choose(incoming.color);syncChoice();
+ }
+ loaded=true;draw();
+ if(incoming&&valid)showFile(currentPNG(),'save')
 }
 start().catch(e=>{console.error(e);note('작성기를 크롬이나 엣지에서 열어 주세요.',true)});
 
